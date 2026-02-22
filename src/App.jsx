@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import threeJsEnvironmentPrompt from "./prompts/threeJsEnvironmentPrompt";
 import { Scene } from "./preview/Scene.jsx";
-import { computeHarmony, optimizeLayout } from "./preview/harmony";
+import { computeHarmony, optimizeLayout, buildHeatmap } from "./preview/harmony";
+import { HeatmapOverlay } from "./preview/HeatmapOverlay.jsx";
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL = import.meta.env.VITE_ANTHROPIC_MODEL?.trim() || "claude-3-5-sonnet-20241022";
@@ -10,10 +11,10 @@ const CLAUDE_MAX_TOKENS = Number(import.meta.env.VITE_ANTHROPIC_MAX_TOKENS) || 2
 const buildUserContentText = (jsonText) =>
     [
         "Return ONLY JSON. No prose, no fences.",
-        "Schema: units, room{w,d,h,floorColor?}, anchors{pillar?{wall|x|z|w}}, objects[{id,type,variant?,pos{x,z},yaw_deg,color?,shape?,headboard?,frame?,underbedClearance_m?,confidence?}], assumptions[].",
+        "Schema: units, room{w,d,h,floorColor?}, anchors{pillar?{wall|x|z|w},door?{wall|x|z|w}}, objects[{id,type,variant?,pos{x,z},yaw_deg,color?,shape?,headboard?,frame?,underbedClearance_m?,confidence?}], assumptions[].",
         "Types: seat/sofa/bed/table/storageUnit/unknownObstacle with fixed presets; variants from the component lists only. Do NOT add size fields.",
         "Strict: never change pos or yaw. Add optional color/variant/shape/headboard/frame only to aid asset choice.",
-        "Walls rule: floor + back wall always; add a side wall only if anchors.pillar.wall is left/right; no front wall/ceiling; ignore windows/doors.",
+        "Walls rule: floor + back wall always; add a side wall only if anchors.pillar.wall or anchors.door.wall is left/right; no front wall/ceiling; ignore windows; keep door anchor if provided.",
         "Floor always present.",
         "Here is the reference prompt for scene construction (host-side) for your context:",
         threeJsEnvironmentPrompt,
@@ -27,11 +28,13 @@ function App() {
     const [jsonText, setJsonText] = useState("");
     const [spec, setSpec] = useState(null);
     const [harmony, setHarmony] = useState(null);
+    const [heatmap, setHeatmap] = useState(null);
     const [error, setError] = useState("");
     const [status, setStatus] = useState("idle");
     const [copyStatus, setCopyStatus] = useState("");
     const [optimizing, setOptimizing] = useState(false);
     const [harmonyNote, setHarmonyNote] = useState("");
+    const [showHeatmap, setShowHeatmap] = useState(true);
 
     const statusBadgeClasses = {
         idle: "bg-gray-200 text-gray-800",
@@ -52,6 +55,7 @@ function App() {
         setStatus("generating");
         setError("");
         setSpec(null);
+        setHeatmap(null);
 
         try {
             const body = {
@@ -85,6 +89,7 @@ function App() {
             setSpec(parsed);
             const hs = computeHarmony(parsed).H;
             setHarmony(hs);
+            setHeatmap(buildHeatmap(parsed));
             setStatus("rendered");
         } catch (err) {
             setError(err.message || "Claude request failed.");
@@ -110,6 +115,7 @@ function App() {
             const { spec: newSpec, score, improved, initialScore } = optimizeLayout(spec);
             setSpec(newSpec);
             setHarmony(score);
+            setHeatmap(buildHeatmap(newSpec));
             if (improved > 1e-3) {
                 setHarmonyNote(`Improved harmony by ${improved.toFixed(2)} (was ${initialScore.toFixed(2)})`);
             } else {
@@ -175,6 +181,7 @@ function App() {
                                     setSpec(null);
                                     setError("");
                                     setHarmony(null);
+                                    setHeatmap(null);
                                     setStatus("idle");
                                 }}
                                 className="flex-1 min-w-[160px] py-3 px-4 rounded-xl text-blue-700 font-semibold border border-blue-200 hover:bg-blue-50 active:scale-95 transition-all"
@@ -182,14 +189,14 @@ function App() {
                                 Reset preview
                             </button>
                         </div>
-                        {error && (
-                            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+                {error && (
+                    <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
                         {error}
                     </div>
                 )}
                 <div className="text-xs text-gray-500 leading-relaxed">
                     Claude returns JSON only. Rendering uses local R3F assets (seat/sofa/bed/table/storageUnit/unknownObstacle).
-                    Walls: back wall always, optional one side wall if anchors reference it. Floor always present.
+                    Walls: back wall always; optional side wall if anchors.pillar.wall or anchors.door.wall is left/right. Floor always present.
                 </div>
             </div>
 
@@ -210,6 +217,17 @@ function App() {
                                     <div className="text-xs bg-slate-100 border border-slate-200 rounded-full px-3 py-1 font-semibold text-slate-700">
                                         Harmony: {harmony !== null ? harmony.toFixed(1) : "..."}
                                     </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowHeatmap((v) => !v)}
+                                        className={`text-xs px-3 py-1 rounded-full border font-semibold ${
+                                            showHeatmap
+                                                ? "bg-purple-100 border-purple-200 text-purple-700"
+                                                : "bg-white border-slate-200 text-slate-600"
+                                        }`}
+                                    >
+                                        {showHeatmap ? "Hide Heatmap" : "Show Heatmap"}
+                                    </button>
                                     <button
                                         type="button"
                                         onClick={handleHarmony}
@@ -240,6 +258,11 @@ function App() {
                                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/70 text-sm text-gray-700 gap-2">
                                     <div className="h-5 w-5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
                                     Optimizing layout...
+                                </div>
+                            )}
+                            {spec && heatmap && showHeatmap && (
+                                <div className="absolute left-3 top-3 bg-white/90 backdrop-blur-sm shadow-md border border-slate-200 rounded-xl p-2">
+                                    <HeatmapOverlay heatmap={heatmap} />
                                 </div>
                             )}
                         </div>

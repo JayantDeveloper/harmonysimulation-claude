@@ -43,3 +43,5 @@ npm run dev
 
 - This implementation calls Anthropic directly from the browser.
 - Your API key is exposed to the client at runtime. Use this for local testing only unless you add a backend proxy.
+- Harmony scorer/optimizer: favors connected open space, corridor clearance, pathing to bed/desk/wardrobe/sofa, wall-hugging + correct facing, and functional zone separation. It also rewards natural adjacencies (bed+nightstand/dresser, sofa+ottoman/coffee/side table, desk+chair) and uses anchors.door if provided. Optimizer now tries wall-adjacent slots for large pieces with sensible yaw.
+- Heatmap overlay: toggleable “Show/Hide Heatmap” button next to Harmony badge; displays occupancy (red), tight clearance (amber), clear (green), and unreachable-from-door areas (purple) above the preview.
