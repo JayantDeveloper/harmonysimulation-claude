@@ -1,15 +1,35 @@
-const threeJsEnvironmentPrompt = `Return ONLY an ES module (no prose/fences) that exports:
-export async function buildSceneFromSpec({ THREE, contentRoot, spec })
+const threeJsEnvironmentPrompt = `Return ONLY JSON (no prose). Schema:
+{
+  "units": "m",
+  "room": { "w": number, "d": number, "h": number, "floorColor"?: string|number },
+  "anchors"?: { "pillar"?: { "wall"?: "left"|"right"|"back"|"front"|null, "x"?:number, "z"?:number, "w"?:number } },
+  "objects": [
+    { "id": string, "type": string, "variant"?: string,
+      "pos": { "x": number, "z": number }, "yaw_deg": number,
+      "color"?: string|number,
+      "shape"?: "rect"|"round",
+      "headboard"?: boolean, "frame"?: string, "underbedClearance_m"?: number,
+      "confidence"?: number
+    }
+  ],
+  "assumptions": [string]
+}
+
+Types (type + variant):
+- seat: office | accent | dining | stool | bench | ottoman
+- sofa: loveseat | sofa3 | sectionalL | futon
+- bed: twin | full | queen | king | daybed | loft | bunk | mattress_floor
+- table: desk | nightstand | vanity | coffee | side | dining | console | high
+- storageUnit: dresser_low | dresser_tall | wardrobe | closet_rack | hamper | bookshelf | cube | cabinet | sideboard | shoe_rack
+- pillar: (no variant)
+- unknownObstacle (shape rect|round, variant null)
 
 Rules:
-- Do NOT create renderer/camera/controls/lights/DOM. Host handles them.
-- Do NOT change spec.pos/size/yaw. Never move/scale/rotate beyond given values.
-- Clear contentRoot first.
-- Floor: PlaneGeometry(w,d) at (w/2,0,d/2), rot -90° X, color=spec.room.floorColor||light neutral.
-- Walls: back wall always. Add ONE side wall only if anchors reference left/right. No ceiling/front wall.
-- Anchors: door/window as thin boxes on the correct wall (door height 2.0, window 1.2 default), distinct colors.
-- Objects: build simple proxies under a Group named id. Color: item.color else palette (chair blue, sofa amber, bed cream, desk/table brown, dresser/shelf brown, tv dark, rug light, unknown gray). Shapes: default box(w,h,d); chair=seat+back; sofa/bed=base+back; table/desk=top+4 legs; rug=thin box h=0.01. Max 3 parts (table/desk may use 5 legs total). Set castShadow/receiveShadow true.
-- Helpers: tiny neon cube at origin; light GridHelper on floor.
-- No external fetches/imports beyond provided THREE.`;
+- Do NOT invent sizes; host uses presets. Copy pos and yaw_deg verbatim.
+- Facing convention (for chair/sofa/bed/table/storageUnit): yaw_deg = 0 faces +Z (toward camera/front wall), 90 faces +X (right wall), 180 faces -Z (back wall), 270 faces -X (left wall). Use this when setting yaw.
+- Ignore windows/doors; glass walls count as walls. Pillars only if clearly visible.
+- Host always shows floor + back wall; left/right wall only if anchors.pillar.wall is left/right; never add a front wall or ceiling.
+- Orientation: forward +Z, right +X, up +Y. yaw_deg rotates about +Y; for rectangular items use yaw_deg to point the LONG side correctly (do not swap dimensions).
+- Keep output compact valid JSON only.`;
 
 export default threeJsEnvironmentPrompt;
